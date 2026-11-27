@@ -30,68 +30,62 @@ from .questions import DecisionInputError, build_request
 SERVER_NAME = "laya-mcp-server"
 
 INSTRUCTIONS = """\
-Local Laya decision model (convaiinnovations/laya, Apache-2.0). A non-autoregressive encoder answers \
-one typed question about a text or JSON state with a calibrated probability distribution in a single \
-forward pass (~33 ms on a GPU, ~0.1-0.3 s on CPU). It never generates text, so there is nothing to \
-parse or hallucinate.
+Local Laya decision model: one forward pass answers a typed question about a text or JSON state with \
+a calibrated distribution over fixed options (~33 ms GPU, ~0.1-0.3 s CPU). It never generates text.
 
-Use evaluate_laya_decision for fast classification, routing, triage, moderation or guardrail checks, \
-yes/no checks and ordinal scoring whenever the answer is one of a fixed set of options. Do not use it \
-for open-ended questions, summarisation, code, or multi-step reasoning.
+Use evaluate_laya_decision for classification, routing, triage, guardrail checks, yes/no checks and \
+ordinal scoring. Not for open-ended questions, summaries, code or multi-step reasoning.
 
-Read `confidence` (calibrated probability of the returned answer) and treat values below ~0.6 as \
-uncertain. The checkpoints are zero-shot: they can be confidently wrong on unfamiliar tasks, so \
-confirm high-stakes decisions another way.
+Treat `confidence` below ~0.6 as uncertain. The checkpoints are zero-shot and can be confidently \
+wrong on unfamiliar tasks: confirm high-stakes decisions another way.
 """
 
 TOOL_DESCRIPTION = """\
-Answer one typed decision about `state` with the local Laya model. Returns the full calibrated \
-probability distribution over the options and its arg-max `answer`, in one forward pass with no text \
-generation.
+Answer one typed decision about `state`. Returns the calibrated probability distribution over the \
+options and the arg-max `answer`.
 
 question_type:
-- choice: pick one of `options` (a list of labels, or an object of label -> description; 2-20 work best).
+- choice: pick one of `options` (labels, or {label: description}; 2-20 work best).
 - score: ordinal rating; `options` are rubric levels, lowest first (default: very low .. very high). \
 Also returns expected_score.
-- bool: yes/no; also returns probability_true. `options` is optional: [yes_description, no_description].
+- bool: yes/no; also returns probability_true. `options` optional: [yes_description, no_description].
 
-`instructions` is the question itself, phrased for the options, e.g. "Which team should handle this \
-ticket?". The English checkpoint reads about 320 tokens of state; longer input is truncated and \
-reported in `warnings`.
+`instructions` is the question, e.g. "Which team should handle this ticket?". The English checkpoint \
+reads ~320 tokens of state; longer input is truncated and reported in `warnings`.
 """
 
 
 class Calibration(TypedDict):
     method: str
-    bucket: Annotated[str, Field(description="Laya temperature bucket: question type and option count")]
-    temperature: Annotated[float, Field(description="Temperature the logits were divided by before softmax")]
+    bucket: Annotated[str, Field(description="Temperature bucket: question type and option count")]
+    temperature: Annotated[float, Field(description="Logit divisor before softmax")]
     calibrated: Annotated[
-        bool, Field(description="False when the checkpoint has no valid fitted temperature for this bucket")
+        bool, Field(description="False when this bucket has no fitted temperature")
     ]
 
 
 class DecisionResult(TypedDict):
-    answer: Annotated[str, Field(description="Key of `probabilities` with the highest probability")]
+    answer: Annotated[str, Field(description="Most probable option")]
     probabilities: Annotated[
         dict[str, float],
-        Field(description="Calibrated distribution over every option, in option order; sums to 1"),
+        Field(description="Calibrated distribution over the options; sums to 1"),
     ]
-    confidence: Annotated[float, Field(description="Calibrated probability of `answer` (max of the distribution)")]
+    confidence: Annotated[float, Field(description="Calibrated probability of `answer`")]
     expected_score: NotRequired[
-        Annotated[float, Field(description="score only: expected rubric index, 0 = first level")]
+        Annotated[float, Field(description="score only: expected level index, 0 = first")]
     ]
     expected_score_normalized: NotRequired[
-        Annotated[float, Field(description="score only: expected_score scaled to 0..1")]
+        Annotated[float, Field(description="score only: scaled to 0..1")]
     ]
     probability_true: NotRequired[Annotated[float, Field(description="bool only: P(yes)")]]
     question_type: Literal["choice", "score", "bool"]
-    model: Annotated[str, Field(description="Laya checkpoint that answered")]
+    model: str
     routing_reason: str | None
     device: str | None
     calibration: Calibration | None
-    latency_ms: Annotated[float, Field(description="Model time: routing, tokenising, one forward pass, decoding")]
+    latency_ms: Annotated[float, Field(description="Model time")]
     input_tokens: int
-    generated_tokens: Annotated[int, Field(description="Always 0: Laya scores options instead of generating")]
+    generated_tokens: Annotated[int, Field(description="Always 0")]
     warnings: list[str]
 
 
@@ -120,30 +114,27 @@ def build_server(engine: LayaEngine, *, warm_up: bool = True) -> MCPServer:
         state: Annotated[
             str | dict[str, Any] | list[Any],
             Field(
-                description="Context to evaluate: plain text, or a JSON object (e.g. an email with "
-                "subject/body) or array (a conversation, oldest turn first). A string holding JSON is parsed."
+                description="Text, a JSON object (e.g. email subject/body) or array (conversation, oldest "
+                "turn first). A string holding JSON is parsed."
             ),
         ],
         question_type: Annotated[
             Literal["choice", "score", "bool"],
-            Field(description="choice = one of the options, score = ordinal rubric, bool = yes/no"),
+            Field(description="choice, score or bool"),
         ],
         options: Annotated[
             list[str] | dict[str, str] | None,
-            Field(
-                description="choice: labels, or {label: description} (required). score: rubric levels, "
-                "lowest first (optional). bool: [yes_description, no_description] (optional)."
-            ),
+            Field(description="Required for choice; optional for score and bool. Forms per question_type above."),
         ] = None,
         instructions: Annotated[
             str,
-            Field(description="The question to answer about the state, and any guidelines for answering it"),
+            Field(description="The question about the state, plus any guidelines"),
         ],
         model: Annotated[
             Literal["auto", "english", "multilingual", "typed-decisions"] | None,
             Field(
-                description="Checkpoint override. auto (default) routes English text to 'english' and other "
-                "languages to 'multilingual'; 'multilingual' is ~2x faster and reads 1,024 tokens."
+                description="Checkpoint override. auto (default): English -> 'english', else 'multilingual' "
+                "(~2x faster, reads 1,024 tokens)."
             ),
         ] = None,
     ) -> DecisionResult:

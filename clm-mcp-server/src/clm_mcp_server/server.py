@@ -48,92 +48,86 @@ from .questions import (
 SERVER_NAME = "clm-mcp-server"
 
 INSTRUCTIONS = """\
-CLM-8B (Contrastive-LM, Apache-2.0): a System One model that embeds a state and each candidate \
-with a frozen Qwen3-8B encoder plus two small trained heads, and returns a probability \
-distribution over the candidates. It never generates text. It runs behind a clm-serve backend \
-(GPU for the encoder, or llama.cpp on CPU, which is slow).
+CLM-8B: embeds a state and each candidate with a frozen Qwen3-8B encoder plus two small heads and \
+returns a probability distribution over the candidates. It never generates text. It runs behind a \
+clm-serve backend (GPU, or slow llama.cpp on CPU). English only.
 
-Use rank_clm_candidates to pick the best of many candidates (up to 1,000): tools, retrieved \
-passages, draft answers, next actions. CLM caches candidate embeddings, so re-ranking the same \
-list against new states is fast. Use evaluate_clm_decision for a typed choice/score/bool question, \
-the same shape as evaluate_laya_decision.
+Use rank_clm_candidates to pick the best of many candidates (up to 1,000; embeddings are cached, so \
+re-ranking a list against new states is fast). Use evaluate_clm_decision for a typed choice/score/bool \
+question.
 
-CLM's probabilities are relative to the candidates you give it and are not calibrated: it always \
-ranks something first, even if nothing fits. For an absolute yes/no ("is any passage relevant?") \
-or calibrated triage of a few labels, prefer the Laya tools. English only.
+Probabilities are relative to the candidates given and not calibrated: CLM always ranks something \
+first, even if nothing fits. For an absolute yes/no or calibrated triage of a few labels, prefer the \
+Laya tools.
 
 Pass the situation or question itself as `state` ("The volcano erupted last night..."), never a \
-description of it ("a text about volcanoes"): CLM matches states to answers, and a description of \
-a text can rank the wrong candidate first.
+description of it ("a text about volcanoes"), which can rank the wrong candidate first.
 """
 
 EVALUATE_DESCRIPTION = """\
-Answer one typed decision about `state` with CLM-8B. Returns the probability distribution over the \
-options and its arg-max `answer`, with no text generation. Probabilities are relative to the \
-options given and not calibrated: compare them, and take thresholds from your own data.
+Answer one typed decision about `state` with CLM-8B. Returns the distribution over the options and \
+the arg-max `answer`. Probabilities are relative to the options and not calibrated: compare them, and \
+take thresholds from your own data.
 
 question_type:
-- choice: pick one of `options` (a list of labels, or an object of label -> description; 2-100).
+- choice: pick one of `options` (labels, or {label: description}; 2-100).
 - score: ordinal rating; `options` are rubric levels, lowest first (default: very low .. very high).
-- bool: yes/no; also returns probability_true. `options` is optional: [yes_description, no_description].
+- bool: yes/no; also returns probability_true. `options` optional: [yes_description, no_description].
 
-CLM compares meanings, and reads each option's description when one is given, otherwise its label. \
-Write options as short plain sentences describing that answer ("Critical: an outage that needs \
-action now"), not bare labels or identifiers: bare levels like "not urgent" / "blocking" can score \
-badly. `instructions` is the question; CLM reads the state, then the question. For more than ~20 \
-candidates use rank_clm_candidates. Needs a running clm-serve: call clm_server_status if a call fails.
+CLM reads each option's description, else its label. Write options as short plain sentences \
+("Critical: an outage that needs action now"), not bare labels: "not urgent" / "blocking" can score \
+badly. For more than ~20 candidates use rank_clm_candidates. Needs a running clm-serve: call \
+clm_server_status if a call fails.
 """
 
 RANK_DESCRIPTION = """\
-Rank up to 1,000 candidate texts by how well each fits `state` (and the optional `instructions` \
-question), e.g. which tool to call, which retrieved passage answers the question, which draft \
-answer is best, which action to take next. Returns the top_k candidates by index.
+Rank up to 1,000 candidate texts by fit to `state` (and optional `instructions`), e.g. which tool to \
+call, which passage answers the question, which action next. Returns the top_k candidates by index.
 
-Probabilities sum to 1 over ALL candidates, so they shrink as the list grows. Judge them with \
-`lift` (probability x number of candidates; 1 means no better than chance) and `top_margin` (lead \
-of the best over the second). CLM always ranks something first even if no candidate fits: check \
-the winner with a bool question when that matters. Describe each candidate in plain words ("Book \
-a table at a restaurant."), not as an identifier ("reserve_restaurant"), keep all candidates in one \
-form, and map the returned indices back to your own IDs. Needs a running clm-serve.
+Probabilities sum to 1 over ALL candidates, so they shrink as the list grows: judge by `lift` \
+(probability x candidates; 1 = chance) and `top_margin` (best minus second). Something always ranks \
+first even if nothing fits: check the winner with a bool question when that matters. Describe \
+candidates in plain words ("Book a table at a restaurant."), not identifiers ("reserve_restaurant"), \
+keep one form, and map returned indices back to your own IDs. Needs a running clm-serve.
 """
 
 
 class Calibration(TypedDict):
-    method: Annotated[str, Field(description="'none', or 'fixed_temperature' when CLM_TEMPERATURE is set")]
+    method: Annotated[str, Field(description="'none' or 'fixed_temperature'")]
     temperature: float
-    calibrated: Annotated[bool, Field(description="Always false: CLM probabilities are relative, not calibrated")]
+    calibrated: Annotated[bool, Field(description="Always false")]
 
 
 class DecisionResult(TypedDict):
-    answer: Annotated[str, Field(description="Key of `probabilities` with the highest probability")]
-    probabilities: Annotated[dict[str, float], Field(description="Distribution over every option, in option order")]
-    confidence: Annotated[float, Field(description="Probability of `answer`, relative to these options")]
-    expected_score: NotRequired[Annotated[float, Field(description="score only: expected level index, 0 = first")]]
+    answer: Annotated[str, Field(description="Most probable option")]
+    probabilities: Annotated[dict[str, float], Field(description="Relative distribution over the options")]
+    confidence: Annotated[float, Field(description="Probability of `answer`")]
+    expected_score: NotRequired[Annotated[float, Field(description="score only: level index, 0 = first")]]
     expected_score_normalized: NotRequired[Annotated[float, Field(description="score only: scaled to 0..1")]]
     probability_true: NotRequired[Annotated[float, Field(description="bool only: P(yes)")]]
     question_type: Literal["choice", "score", "bool"]
     model: str
     calibration: Calibration
-    server_ms: Annotated[float | None, Field(description="Time clm-serve reported for the request")]
+    server_ms: Annotated[float | None, Field(description="clm-serve time")]
     round_trip_ms: float
-    input_tokens: Annotated[int, Field(description="Encoder tokens spent; 0 when every text was cached")]
-    generated_tokens: Annotated[int, Field(description="Always 0: CLM scores candidates instead of generating")]
+    input_tokens: Annotated[int, Field(description="Encoder tokens; 0 if all cached")]
+    generated_tokens: Annotated[int, Field(description="Always 0")]
     warnings: list[str]
 
 
 class RankedCandidate(TypedDict):
     rank: int
-    index: Annotated[int, Field(description="Position of the candidate in the `candidates` you passed")]
-    candidate_preview: Annotated[str, Field(description="Start of the candidate text (200 characters)")]
-    probability: Annotated[float, Field(description="Share of probability over all candidates")]
-    lift: Annotated[float, Field(description="probability x candidates_total; 1.0 = chance")]
+    index: Annotated[int, Field(description="Position in `candidates`")]
+    candidate_preview: Annotated[str, Field(description="First 200 characters")]
+    probability: Annotated[float, Field(description="Share over all candidates")]
+    lift: Annotated[float, Field(description="probability x candidates_total")]
 
 
 class RankResult(TypedDict):
     ranking: list[RankedCandidate]
     candidates_total: int
     uniform_probability: float
-    top_margin: Annotated[float, Field(description="Probability of the best minus the second best")]
+    top_margin: Annotated[float, Field(description="Best minus second best")]
     model: str
     server_ms: float | None
     round_trip_ms: float
@@ -306,17 +300,15 @@ def build_server(service: CLMService) -> MCPServer:
         *,
         state: Annotated[
             str | dict[str, Any] | list[Any],
-            Field(description="Context: text, or a JSON object/array (rendered as key: value prose). "
-                  "A string holding JSON is parsed."),
+            Field(description="Text, or a JSON object/array. A string holding JSON is parsed."),
         ],
         question_type: Annotated[Literal["choice", "score", "bool"], Field(description="choice, score or bool")],
         options: Annotated[
             list[str] | dict[str, str] | None,
-            Field(description="choice: labels, or {label: description} (required). score: rubric levels, "
-                  "lowest first (optional). bool: [yes_description, no_description] (optional)."),
+            Field(description="Required for choice; optional for score and bool. Forms per question_type above."),
         ] = None,
-        instructions: Annotated[str, Field(description="The question to answer about the state")],
-        model: Annotated[str | None, Field(description="CLM head to use; default from CLM_MODEL (clm-latest)")] = None,
+        instructions: Annotated[str, Field(description="The question about the state")],
+        model: Annotated[str | None, Field(description="CLM head; default CLM_MODEL")] = None,
     ) -> DecisionResult:
         return _tool_errors(lambda: service.evaluate(state, question_type, instructions, options, model))
 
@@ -326,7 +318,7 @@ def build_server(service: CLMService) -> MCPServer:
         *,
         state: Annotated[
             str | dict[str, Any] | list[Any],
-            Field(description="What the candidates are ranked against: a query, task, or situation"),
+            Field(description="Query, task or situation to rank against"),
         ],
         candidates: Annotated[
             list[str],
@@ -334,10 +326,10 @@ def build_server(service: CLMService) -> MCPServer:
         ],
         instructions: Annotated[
             str | None,
-            Field(description="Optional question appended to the state, e.g. 'Which tool should handle this?'"),
+            Field(description="Question appended to the state, e.g. 'Which tool should handle this?'"),
         ] = None,
-        top_k: Annotated[int, Field(description="How many of the best candidates to return (1-%d)" % MAX_TOP_K)] = 10,
-        model: Annotated[str | None, Field(description="CLM head to use; default from CLM_MODEL (clm-latest)")] = None,
+        top_k: Annotated[int, Field(description="Candidates to return (1-%d)" % MAX_TOP_K)] = 10,
+        model: Annotated[str | None, Field(description="CLM head; default CLM_MODEL")] = None,
     ) -> RankResult:
         return _tool_errors(lambda: service.rank(state, candidates, instructions, top_k, model))
 
