@@ -67,7 +67,7 @@ enumerate. In those cases, use an LLM, and let the decision model sit around it.
 | | **Laya** | **CLM-8B** | **Jev** |
 |---|---|---|---|
 | Maker | Convai Innovations | Contrastive-LM (Stanford researchers; press credits Stanford + NVIDIA) | TypeSafe AI |
-| Licence / cost | Apache-2.0, open weights, free | Apache-2.0, open weights, free | Closed, API only: $0.042 per million input tokens, output free |
+| Licence / cost | Apache-2.0, open weights, free (core package; the optional `vegaml-learn` extra behind `laya.Learner`, `laya.Escalator` and `laya.vllm_teacher` is PolyForm Noncommercial 1.0.0) | Apache-2.0, open weights, free | Closed, API only: $0.042 per million input tokens, output free |
 | Size and backbone | 421M (ModernBERT-large, English) and 322M (mmBERT-base, 100+ languages) | Two small heads (~20M params, 75 MB) on a frozen Qwen3-8B encoder | Not disclosed |
 | How it scores | Cross-encoder: state and all options in one sequence, each option scored at its own marker | Dual encoder: state and each action are embedded separately and compared (InfoNCE training) | Not disclosed ("parallel sampler") |
 | Options per question | Best at ≤ 20 (shared 192–256 token option budget) | Hundreds to ~1,000; action embeddings are cached | Up to 255 |
@@ -107,10 +107,15 @@ retrieval reranking, tool choice and picking the best of several LLM drafts. A p
 both. For example, CLM ranks 200 retrieved passages down to 10, then Laya answers "does passage X
 actually answer the question? yes/no" on those 10.
 
-Other open options, according to an unofficial community list at systemonemodels.org that we have
-not verified: **Kev** (Jared Palmer; LoRA + pointer head on Qwen3.5, 0.8B–9B, training code
-included), **Julia 1** (Supersonic Labs; 144M on mmBERT-small, CPU) and **OpenDecision** (a
-zero-shot NLI classifier on CPU). The list tracks more than a dozen.
+Other open options, first seen on an unofficial community list at systemonemodels.org (more than a
+dozen entries), checked on 27 Nov 2026:
+- **Kev** (Jared Palmer; LoRA + pointer head on Qwen3.5, 0.8B–9B, training code included): released
+  21-30 Sep, Apache-2.0 per secondary sources (card not read). https://huggingface.co/jaredpalmer/kev-4b
+- **Julia 1** (Supersonic Labs; 144M on mmBERT-small, CPU): released ~24-27 Sep, Apache-2.0 per
+  secondary sources (card not read). https://huggingface.co/SupersonicLabs/Julia-1
+- **OpenDecision**: only a GitHub stub (konsumer/opendecision: 3 commits, no weights, no release, no
+  LICENSE), so not usable. Not to be confused with OpenDecider on PyPI, a different project.
+  https://github.com/konsumer/opendecision
 
 ### Dutch spot check (Laya, run on 28 Sept 2026 on CPU)
 
@@ -475,8 +480,9 @@ dashboard without paying an LLM to read each one.
   translate-or-skip before paying for translation.
 - **Playtesting agents:** the plan uses a vision LLM in the play loop, which is slow per step.
   CLM's benchmarks (Super Mario, the T-Rex game, computer use) show it choosing the next action
-  from a candidate set in ~28 ms, and faster when game states repeat. Once the multimodal CLM-35B
-  ships (announced for early October), it's worth testing as the fast inner loop, with the vision
+  from a candidate set in ~28 ms, and faster when game states repeat. If the multimodal CLM-35B
+  ships (announced for early October; still unreleased on 27 Nov 2026, per
+  https://huggingface.co/Contrastive-LM), it's worth testing as the fast inner loop, with the vision
   LLM only for planning and bug reports. Laya can grade bug severity (`score`) from logs.
 
 ### 3D projects (`3d-projects`): low
