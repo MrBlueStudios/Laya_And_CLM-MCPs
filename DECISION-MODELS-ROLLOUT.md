@@ -64,12 +64,18 @@ Starting points for this project: <paste the "decisions to test" cell from the r
    how often, and what a wrong answer costs.
 2. For the 2–4 most promising decisions, build a test set of 30–100 realistic inputs with the
    answer you'd expect. Use real data where it exists; never put personal data in the test set.
-3. Run the test set through the tools: Laya (the checkpoint that fits the language; multilingual
-   for Dutch) and CLM (plain-sentence options; rank_clm_candidates when there are many
-   candidates). Try 2–3 phrasings of the question and options. Record accuracy, the confidence of
-   right versus wrong answers, and latency.
+   Set about 30% of each test set aside as a held-back split before any tuning, and do not look
+   at it until step 4 is decided: wording and thresholds tuned on the same inputs they are
+   scored on look better than they are.
+3. Run the tuning split through the tools: Laya (the checkpoint that fits the language;
+   multilingual for Dutch) and CLM (plain-sentence options; rank_clm_candidates when there are
+   many candidates). Try 2–3 phrasings of the question and options. Record accuracy, the
+   confidence of right versus wrong answers, and latency. Also record pass^k: an input counts as
+   right only if every phrasing gets it right. An unattended decision gets one try per input, so
+   pass^k, not single-phrasing accuracy, is the number to design against.
 4. For each decision, pick a design: model, question and option wording, confidence threshold
-   (from the accuracy-versus-coverage of your test set), what happens below the threshold
+   (from the accuracy-versus-coverage of the tuning split), then report the held-back split's
+   accuracy and pass^k with that design as the real result. What happens below the threshold
    (LLM / human / default), and where it runs (blitsol-prod CPU, GPU host, the user's machine).
 5. Write docs/decision-models.md with these sections: Decisions found, Test sets, Results
    (tables), Chosen design, Implementation plan (files to change, hosting, rollout in shadow mode
